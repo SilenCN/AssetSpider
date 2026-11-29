@@ -8,10 +8,10 @@ import { groupLabel, groupHint } from '../playGroups.js'
 const {
   detail, onlyNonEmpty, groupedFields, extraPairs, playGroups,
   playerEl, activeGroup, activeEp, currentEpisodes, currentEpisode, currentUrl,
-  useFrame, playError,
+  useFrame, playError, autoNext, setAutoNext,
   metaLine, episodeLabel, scoreOf, tagListOf,
   chooseGroup, chooseEp, closeDetail, isAdmin,
-  onVideoError, onVideoLoaded,
+  onVideoError, onVideoLoaded, onVideoEnded,
 } = inject('app')
 
 // 海报：多张图依次回退；全部失败时用首字占位块，避免破图。
@@ -93,7 +93,7 @@ const facts = computed(() => {
           <div class="player-stage">
             <video v-show="!useFrame && playGroups.length" ref="playerEl" class="player"
                    controls playsinline preload="metadata"
-                   @play="playing = true" @error="onVideoError" @loadeddata="onVideoLoaded"></video>
+                   @play="playing = true" @ended="onVideoEnded" @error="onVideoError" @loadeddata="onVideoLoaded"></video>
             <div v-if="!useFrame && playGroups.length && posterUrl && !playing"
                  class="player-cover" aria-hidden="true">
               <img :src="posterUrl" :alt="detail.vodName || ''" @error="posterFailed = true" />
@@ -137,6 +137,10 @@ const facts = computed(() => {
             <div class="ep-head">
               选集
               <span class="muted" v-if="currentEpisodes.length">共 {{ currentEpisodes.length }} 集</span>
+              <label class="check auto-next-toggle" title="当前集播放结束后自动切换到下一集（解析播放不支持）">
+                <input type="checkbox" :checked="autoNext"
+                       @change="setAutoNext($event.target.checked)" /> 自动连播
+              </label>
             </div>
             <div class="ep-chips">
               <button

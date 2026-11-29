@@ -7,6 +7,12 @@ import { DEFAULT_TAB, detailIdFromHash, normalizeTab } from '../layout.js'
 export const TOKEN_KEY = 'assetspider_token'
 export const TAB_KEY = 'assetspider_tab'
 export const SIDEBAR_KEY = 'assetspider_sidebar_collapsed'
+export const AUTO_NEXT_KEY = 'assetspider_auto_next'
+
+// 自动连播偏好默认值：默认开启，仅当用户显式关闭（存 '0'）时才关闭。
+export function initialAutoNext() {
+  return localStorage.getItem(AUTO_NEXT_KEY) !== '0'
+}
 
 // 侧边栏布局：记住当前页面（URL hash 优先，localStorage 兜底）与折叠状态。
 export function initialTab() {
@@ -123,6 +129,12 @@ export function createState() {
   const activeGroup = ref(0)
   const activeEp = ref(0)
   const playError = ref('')
+  // 自动连播：当前集自然播放结束后是否自动切到下一集（本地偏好，默认开启）。
+  const autoNext = ref(initialAutoNext())
+  function setAutoNext(on) {
+    autoNext.value = !!on
+    localStorage.setItem(AUTO_NEXT_KEY, on ? '1' : '0')
+  }
 
   // ---------- 登录 / 会话 ----------
   const loginForm = reactive({ username: '', password: '' })
@@ -165,7 +177,8 @@ export function createState() {
   const sidebarMobileOpen = ref(false)
 
   return {
-    TOKEN_KEY, TAB_KEY, SIDEBAR_KEY, emptyForm, emptyUserForm, emptySubForm,
+    TOKEN_KEY, TAB_KEY, SIDEBAR_KEY, AUTO_NEXT_KEY, emptyForm, emptyUserForm, emptySubForm,
+    initialAutoNext, setAutoNext,
     token, me, authReady, initialized, isAdmin, currentUsername, clearAuth, setAuth,
     tab, health, sources, videos, categories, categoryTree, jobs, tasks, users, capacity,
     settings, settingsForm, dbForm, settingsDirty, settingsSaving, dbTesting, dbTestResult, error, notice, notify,
@@ -174,7 +187,7 @@ export function createState() {
     videoPage, videoSize, videoHasMore, videoLoading, videoLoadingMore,
     videoEnd, videoSentinel,
     fieldMeta, detailLoading, detail, detailTab, onlyNonEmpty, listScrollY,
-    playerEl, activeGroup, activeEp, playError,
+    playerEl, activeGroup, activeEp, playError, autoNext,
     loginForm, loginBusy, loginError, pwdModal, pwdForm,
     form, sourceOpen, importOpen, importBusy, importFileName, importRaw, importPreview, importFileEl,
     subscriptions, subForm, subOpen, subBusy, subRefreshing,

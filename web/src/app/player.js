@@ -1,5 +1,6 @@
 // 播放器：线路 / 选集、地址类型判定、hls.js 与原生 <video> 的挂载与错误提示。
 import { computed, nextTick, onBeforeUnmount } from 'vue'
+import { nextEpisodeIndex } from '../autoNext.js'
 
 export function createPlayer(ctx, playGroups) {
   // hls.js 体积较大，只在真正播放 m3u8 时按需加载，避免拖慢首屏。
@@ -167,6 +168,14 @@ export function createPlayer(ctx, playGroups) {
     mountPlayer()
   }
 
+  // 当前集「自然播放结束」：开启自动连播时切到同一线路下一集继续播。
+  // 只在真正用 <video> 播放时有效——iframe 解析页无法把 ended 事件透传出来。
+  function onVideoEnded() {
+    if (useFrame.value) return
+    const next = nextEpisodeIndex(ctx.autoNext.value, ctx.activeEp.value, currentEpisodes.value)
+    if (next >= 0) chooseEp(next)
+  }
+
   function switchDetailTab(t) {
     if (t === ctx.detailTab.value) return
     if (t === 'play') {
@@ -183,7 +192,7 @@ export function createPlayer(ctx, playGroups) {
   return {
     loadHls, currentGroup, currentEpisodes, currentEpisode, currentUrl,
     detailSource, parseEnabled, useFrame, isHls, isDirectVideo, isUnknownStream, canPlay,
-    onVideoLoaded, hlsErrorText, videoErrorText, onVideoError, destroyPlayer, mountPlayer,
+    onVideoLoaded, onVideoEnded, hlsErrorText, videoErrorText, onVideoError, destroyPlayer, mountPlayer,
     chooseGroup, chooseEp, switchDetailTab,
   }
 }

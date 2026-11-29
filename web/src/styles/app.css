@@ -371,6 +371,7 @@ tr.fail-row td { background: #fff6f6; color: var(--danger, #d93a3f); font-size: 
 .ep-block { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 12px; }
 .ep-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 10px; }
 .ep-head .muted { font-weight: 400; font-size: 12px; }
+.ep-head .auto-next-toggle { margin-left: auto; font-weight: 400; }
 .ep-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; max-height: 240px; overflow-y: auto; padding: 2px; }
 .ep-chip { padding: 8px 6px; border-radius: 8px; background: #f4f6fa; color: var(--text-2); font-size: 12.5px; box-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ep-chip:hover:not(:disabled) { background: #e8ecf4; }
