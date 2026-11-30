@@ -22,6 +22,8 @@
 | auth | GET | `/api/auth/v1/api-key` | 查看自己的 TVBox 接口密钥（未生成时 `key` 为空） |
 | auth | POST | `/api/auth/v1/api-key` | 生成 / 重置 TVBox 接口密钥，旧密钥立即失效 |
 | auth | DELETE | `/api/auth/v1/api-key` | 撤销 TVBox 接口密钥 |
+| auth | GET | `/api/auth/v1/tvbox-sources` | 查看 TVBox 接口开放的站点：`{mode, selected, available}`；管理员 `available` 为 `null`（表示全部） |
+| auth | PUT | `/api/auth/v1/tvbox-sources` | 设置 TVBox 接口开放站点：`{"mode":"all"}` 全开，或 `{"mode":"selected","selected":[1,2]}` 仅勾选；越权站点返回 403 |
 | users | GET / POST | `/api/users/v1` | 管理员：账号列表（含 `sourceIds`）/ 创建用户 |
 | users | PUT / DELETE | `/api/users/v1/:id` | 管理员：更新（角色、启停、密码、站点授权）/ 删除用户 |
 | system | GET | `/api/system/v1/health` | 公开：状态、数据库路径、站点数与影片数 |
@@ -62,16 +64,18 @@
 ## TVBox / 影视仓接口（旁路鉴权）
 
 以下接口**不在 `/api` 命名空间、也不带 Bearer 头**，改用 URL 路径里的接口密钥鉴权——盒子无法填请求头。
-密钥由登录用户通过 `/api/auth/v1/api-key` 自助生成 / 重置 / 撤销，可见站点范围与登录态一致。
-无密钥 / 无效密钥返回 `401`，访问未授权站点返回 `403`。详见[配置 · TVBox 专属接口](configuration.md#tvbox--影视仓专属接口)。
+密钥由登录用户通过 `/api/auth/v1/api-key` 自助生成 / 重置 / 撤销，可见站点范围与登录态一致；还可通过
+`/api/auth/v1/tvbox-sources` 进一步**只开放可见站点中的一个子集**（`mode=selected`），只缩小不放宽权限。
+无密钥 / 无效密钥返回 `401`，访问未授权或未开放的站点返回 `403`。详见[配置 · TVBox 专属接口](configuration.md#tvbox--影视仓专属接口)。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/tvbox/:key/config` | TVBox 配置文件：`sites[]` 列出可见站点，每条 `type:1`，`api` 内嵌密钥与站点 ID；`lives` / `parses` 为空 |
-| GET | `/tvbox/:key/vod/:sourceID?ac=list` | 苹果CMS 分类：`class[]`（`type_id` / `type_name`） |
+| GET | `/tvbox/:key/config` | TVBox 配置文件：`sites[]` 列出开放站点，每条 `type:1`、`filterable:1`，`api` 内嵌密钥与站点 ID；`lives` / `parses` 为空 |
+| GET | `/tvbox/:key/vod/:sourceID?ac=list` | 苹果CMS 分类：`class[]`（`type_id` / `type_name`，另含 `type_pid` / `type_flag`）；不带 `ac` 的裸 GET 同样返回分类 |
 | GET | `/tvbox/:key/vod/:sourceID?ac=videolist&pg=&limit=&t=&wd=` | 苹果CMS 影片列表：`total` / `pagecount` / `list[]`（含播放字段），`t` 为 `type_id`、`wd` 为搜索词 |
 | GET | `/tvbox/:key/vod/:sourceID?ac=detail&ids=` | 苹果CMS 详情：`ids` 为逗号分隔的 `vod_id`；无 `ids` 时按 `wd` 搜索，两者都无则返回含播放字段的首页列表 |
 
+所有响应的 `msg` 固定为苹果CMS 标准值「数据列表」，`code=1` 表示成功（老版 TVBox 据此判定详情是否拿到播放组）。
 点开影片取播放地址时，`ids` 是**通用参数**：`ac=videolist&ids=...`、仅 `ids=...`、单数 `id=...` 都会按影片 ID 精确返回带播放组 / 播放列表的详情（TVBox / 影视仓各版本拼法不同，均已兼容）；`limit` 也兼容苹果CMS 的 `pagesize` 别名。多 `ids` 时按传入顺序返回。
 
 采集任务用 `POST` 创建，参数 `mode`（`full` / `incremental`，缺省 `incremental`）放在 **JSON body**，同时也兼容 query：

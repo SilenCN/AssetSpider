@@ -41,12 +41,12 @@ go build -o bin/assetspider .
 | --- | --- | --- |
 | 采集 | 苹果CMS JSON 全字段零丢失入库：全量 / 增量、断点续采、并发队列、失败重试、站点级定时增量 | [采集能力](docs/collecting.md) |
 | 归档 | 分类（两级树）随采集自动建立与关联，任务级类目缓存 + 批量 upsert 避免逐页重复查库写入；标签 / 地域 / 年份只保留影片上的原始字段作展示，不建归档表、不参与资源库筛选 | [采集能力](docs/collecting.md) |
-| 播放 | 播放组解析为线路 / 剧集，m3u8（hls.js）/ 直链 / 解析页 iframe 三种承载方式；**自动连播下一集**、**观看历史续播**（本地记住进度，下次进入从上次位置继续，可从头播放） | [采集能力](docs/collecting.md) |
+| 播放 | 播放组解析为线路 / 剧集，m3u8（hls.js）/ 直链 / 解析页 iframe 三种承载方式；**自动连播下一集**、**观看历史续播**（本地记住进度，下次进入从上次位置继续，可从头播放） | [前端](docs/frontend.md) |
 | 站点 | 手工添加、JSON 导入 / 导出，以及**网络订阅**：填一个远程 JSON 地址，按间隔自动刷新或手动刷新 | [配置](docs/configuration.md) |
 | 页面 | 资源库、站点配置、视频分类、采集记录、系统设置、用户管理（角色与站点白名单）、我的接口（TVBox 专属配置地址） | [前端](docs/frontend.md) |
-| TVBox | 每个用户自助生成带鉴权的 TVBox / 影视仓配置地址，苹果CMS V10 协议，可见站点与登录态一致 | [配置](docs/configuration.md#tvbox--影视仓专属接口) |
-| 运维 | 系统设置在线热更并写回 YAML；设置页一键重启（优雅停止后原地重建进程）；推送 `main` 自动部署，健康检查失败自动回滚 | [配置](docs/configuration.md) · [部署](docs/deployment.md) |
-| 打包 | 推送 `main` 自动交叉编译 4 平台可执行包（飞牛 x86-64 / ARM64、Linux 32 位、Windows 64 位）并发布 amd64+arm64 Docker 镜像到 GHCR | [打包](docs/packaging.md) |
+| TVBox | 每个用户自助生成带鉴权的 TVBox / 影视仓配置地址，苹果CMS V10 协议；可见站点与登录态一致，还可在此接口里自选**只开放哪些站点**并展示分类 | [配置](docs/configuration.md#tvbox--影视仓专属接口) |
+| 运维 | 系统设置在线热更并写回 YAML；设置页一键重启（优雅停止后原地重建进程）；日志落盘并按大小滚动（默认单文件 5MB / 保留 5 份）；推送 `main` 自动部署，健康检查失败自动回滚 | [配置](docs/configuration.md) · [部署](docs/deployment.md) |
+| 打包 | 任意 push 自动交叉编译 4 平台可执行包（飞牛 x86-64 / ARM64、Linux 32 位、Windows 64 位，含压缩包与裸二进制）、发布 amd64+arm64 Docker 镜像到 GHCR，并滚动更新 `latest` Release | [打包](docs/packaging.md) |
 
 ## 文档
 

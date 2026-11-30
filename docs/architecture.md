@@ -51,7 +51,7 @@ router  →  controller  →  service  →  repository
 - 每个 service 只注入自己需要的实体仓储**接口**（如 `SourceService` 拿 `SourceRepository`，`CrawlService` 拿 `SourceRepository` + `VideoRepository` + `CategoryRepository` + `JobRepository`），看不到 `*gorm.DB`；GORM 的 `ErrRecordNotFound` 在仓储层翻译为 `repository.ErrNotFound`，服务层再翻译为 `ErrInvalid / ErrUnauthorized / ErrForbidden / ErrNotFound / ErrConflict` 五个哨兵错误，控制器据此决定 400 / 401 / 403 / 404 / 409 / 500（采集接口默认 502）。
 - 采集协议客户端放在 `internal/service/collector`（service 层内部子包），只做 HTTP 抓取、JSON 零丢失解析与实体转换；原 `collector.Runner` 的编排逻辑（分页、去重入库、任务与游标回写）已上移到 `CrawlService`，不再直接访问数据库。
 - `internal/model`（实体）、`internal/config`（配置）、`internal/utils`（工具）是横切包，不属于四层，也不参与调用链；`internal/app` 是依赖装配层（composition root），只负责自底向上 `new` 出各层对象并注入，不发起任何业务调用；`main.go` 只做配置加载、装配与启动。
-- `internal/utils` 是新增的 utils 层，统一存放与业务无关的纯工具：`request.go`（路径/query 参数解析）、`json.go`（JSON 值字符串化）、`time.go`（时间归一化）、`hash.go`（内容指纹）、`env.go`（整数环境变量）。它可被任意一层引用，但自身**不允许依赖任何 `internal/*` 业务包**（由架构测试强制）。
+- `internal/utils` 是新增的 utils 层，统一存放与业务无关的纯工具：`request.go`（路径/query 参数解析）、`json.go`（JSON 值字符串化）、`time.go`（时间归一化）、`hash.go`（内容指纹）、`env.go`（整数环境变量）、`cron.go`（5 段 cron 解析 / 匹配 / 下次触发时刻）、`category.go`（分类键归一化）、`rolling_writer.go`（并发安全的按大小滚动日志写入器）、`restart_unix.go` / `restart_windows.go`（在线重启的平台实现）。它可被任意一层引用，但自身**不允许依赖任何 `internal/*` 业务包**（由架构测试强制）。
 - 根目录 `architecture_test.go` 会解析四层生产代码的 import，自动校验依赖方向、utils 的横切纯洁性、仓储层「一实体一对象」，以及「Gin 不出现在 service/repository、GORM 不出现在 service/controller/router」；`internal/router/router_test.go` 还会遍历 Gin 路由表，强制 `/api/{模块名}/{版本号}` 结构且路径里不含动词。任何违规都会让 `go test ./...` 失败。
 
 ## 文件规模
@@ -66,7 +66,7 @@ router  →  controller  →  service  →  repository
 行数只是代理指标，真正约束的是职责：超长文件通常意味着多个关注点挤在一起，超长函数通常意味着多个步骤串在一起，改动互相牵连、review 也看不出边界。超限时按领域拆文件、按步骤拆函数，而不是压缩格式。
 
 - Go 侧：测试按领域拆（`router_test.go` / `source_test.go` / `video_test.go` / `category_test.go` / `task_test.go`，共用的请求构造与轮询 helper 放 `helpers_test.go`）；`service/task.go` 按「运行时状态 / 执行编排 / 对外 API」拆为 `task_state.go` + `task_run.go` + `task.go`。
-- Vue 侧：`App.vue` 只保留布局骨架（登录页 / 侧边栏 / 主内容区 / 全局弹窗）与装配，样式抽到 `web/src/styles/app.css`，业务按领域落到 `web/src/app/`（见下）；详情页再拆出 `app/player.js`，播放器状态与挂载逻辑不挤在详情里。
+- Vue 侧：`App.vue` 只保留布局骨架（登录页 / 侧边栏 / 主内容区 / 全局弹窗）与装配，样式抽到 `web/src/styles/app.css`，业务按领域落到 `web/src/app/`（见下）；详情页再拆出 `app/player.js`，播放器状态与挂载逻辑不挤在详情里；可独立判定的纯逻辑（cron、播放组解析、筛选联动、自动连播 `autoNext.js`、观看历史 `watchHistory.js` 等）抽到 `web/src/` 根目录，各配一份 `node:test` 单测。
 
 ## 目录结构
 
@@ -93,6 +93,7 @@ router  →  controller  →  service  →  repository
 │   │   ├── subscription_sync.go  # 订阅同步：拉取 → 解析 → 按接口地址 upsert 站点 → 停用已移除
 │   │   ├── source_bundle.go      # 站点配置 JSON 解析（文件导入与订阅共用同一套）
 │   │   ├── settings.go           # 系统设置：采集运行时配置的读写编排
+│   │   ├── tvbox.go / tvbox_vod.go # TVBox / 影视仓配置与苹果CMS provide/vod 只读接口（按接口密钥鉴权）
 │   │   ├── errors.go             # 业务错误语义
 │   │   ├── errtext.go            # 采集失败原因归类（超时 / DNS / 拒绝连接 / 非 JSON…）
 │   │   └── collector/            # 采集协议客户端（零丢失 JSON 解析、URL 拼装、实体转换）
@@ -124,7 +125,10 @@ router  →  controller  →  service  →  repository
 │   │   ├── time.go               # 时间归一化
 │   │   ├── hash.go               # 内容指纹
 │   │   ├── category.go           # 分类键归一化
-│   │   └── env.go                # 整数环境变量
+│   │   ├── cron.go               # 5 段 cron 解析 / 匹配 / 下次触发时刻
+│   │   ├── env.go                # 整数环境变量
+│   │   ├── rolling_writer.go     # 并发安全、按大小滚动的日志写入器
+│   │   └── restart_unix.go / restart_windows.go # 在线重启的平台实现
 │   └── app/                      # 装配层：repository → service → controller → router
 ├── web/
 │   ├── src/                      # Vue 3 源码
@@ -136,9 +140,10 @@ router  →  controller  →  service  →  repository
 │   │   │   ├── lookup.js         #   纯展示工具（时间 / 状态 / 标签文本 / 进度格式化）
 │   │   │   ├── videos.js         #   资源库：筛选联动、分页、无限滚动
 │   │   │   ├── catalog.js        #   分类树与下拉选项
-│   │   │   ├── detail.js         #   详情页：全字段资料、播放组解析、hash 路由
-│   │   │   ├── player.js         #   播放器：线路 / 选集、hls.js / iframe / 直链
+│   │   │   ├── detail.js         #   详情页：全字段资料、播放组解析、hash 路由、观看历史恢复
+│   │   │   ├── player.js         #   播放器：线路 / 选集、hls.js / iframe / 直链、进度记录与续播
 │   │   │   ├── sources.js        #   站点配置、JSON 导入导出、cron 校验反馈
+│   │   │   ├── tvbox.js          #   我的接口：TVBox 密钥管理与开放站点自选
 │   │   │   ├── subscriptions.js  #   站点订阅：新增 / 编辑 / 手动刷新 / 启停
 │   │   │   ├── tasks.js          #   采集任务与采集记录
 │   │   │   ├── settings.js       #   系统设置
@@ -147,7 +152,7 @@ router  →  controller  →  service  →  repository
 │   │   │   └── shell.js          #   页签与 hash 路由、轮询、Esc、侧边栏
 │   │   ├── views/                # 页面组件（inject('app') 取共享状态）
 │   │   ├── styles/app.css        # 全局样式与 CSS 变量
-│   │   └── *.js                  # 纯函数模块 + node:test 单测（cron / 筛选 / 布局…）
+│   │   └── *.js                  # 纯函数模块 + node:test 单测（cron / 筛选 / 布局 / 播放组 / 自动连播 / 观看历史…）
 │   └── dist/                     # 构建产物（Gin 托管，随仓库提交）
 ├── main.go                       # 服务入口
 ├── architecture_test.go          # 分层依赖方向守卫测试

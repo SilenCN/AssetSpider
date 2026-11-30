@@ -71,11 +71,16 @@ collector:
 auth:
   token_ttl_hours: 168           # 登录令牌有效期（小时），默认 7 天
   bcrypt_cost: 10                # 密码哈希强度，4..31，越大越慢
+log:
+  dir: "logs"                    # 日志目录（相对工作目录或绝对路径）
+  max_size_mb: 5                 # 单个日志文件大小上限（MB），写满即滚动
+  max_backups: 5                 # 保留的历史日志份数，0 表示不保留备份
 ```
 
 环境变量覆盖：`ASSETSPIDER_SERVER_ADDR`、`ASSETSPIDER_DB_PATH`、`ASSETSPIDER_WEB_DIR`、
 `ASSETSPIDER_DB_DRIVER` / `ASSETSPIDER_DB_DSN` / `ASSETSPIDER_DB_MAX_OPEN_CONNS` / `ASSETSPIDER_DB_MAX_IDLE_CONNS` / `ASSETSPIDER_DB_CONN_MAX_LIFETIME`、
-`ASSETSPIDER_AUTH_TOKEN_TTL_HOURS` / `ASSETSPIDER_AUTH_BCRYPT_COST`，以及
+`ASSETSPIDER_AUTH_TOKEN_TTL_HOURS` / `ASSETSPIDER_AUTH_BCRYPT_COST`，
+`ASSETSPIDER_LOG_DIR` / `ASSETSPIDER_LOG_MAX_SIZE_MB` / `ASSETSPIDER_LOG_MAX_BACKUPS`，以及
 `ASSETSPIDER_COLLECTOR_TIMEOUT` / `_MAX_PAGES` / `_PAGE_SIZE` / `_DEFAULT_HOURS` / `_MAX_CONCURRENT` / `_RETRY_TIMES` / `_RETRY_BACKOFF` / `_PROGRESS_SAVE` / `_PAGE_INTERVAL` / `_USER_AGENT`
 （旧变量名 `_PARALLEL` 仍兼容，等价于 `_MAX_CONCURRENT`）。
 
@@ -86,6 +91,18 @@ auth:
 - **新库列型**：影片表 68 个标准字段按 MacCMS V10 官方实际长度建列——短字段 `varchar(N)`（`vod_name` 255、`vod_director` 1024、`vod_area` 128 等），长文本 / 解析后数组为 `mediumtext`（`vod_content`、`vod_play_url`、`vod_play_list` 等），主演 `vod_actor` 与图片 `vod_pic` 因长度不可预估而用 `text`。所有字段在 Go 侧仍是字符串，保留站点原始值。此项**只为新库设计**（老库不做数据搬迁），详见架构文档。
 `-config` 指定其他配置文件，未填写的字段沿用默认值。
 `collector` 段的全部字段都可在页面「系统设置」里在线修改：保存即写回本文件并让运行中的采集器立即用上新值；被上面的 `ASSETSPIDER_COLLECTOR_*` 环境变量接管的字段在页面标为只读，需改启动环境后重启。
+
+## 日志（落盘与滚动）
+
+服务日志同时输出到控制台和 `log.dir` 目录下的 `assetspider.log`：标准库日志、采集日志与 Gin 访问日志都写入同一文件，控制台保留同步输出。单文件写满 `max_size_mb` 后自动滚动，当前文件改名为 `assetspider.1.log`，旧备份依次后移、序号越小越新，最多保留 `max_backups` 份（`0` 表示不保留备份，只覆盖当前文件）。写入器并发安全，进程重启后以追加方式打开并计入已有大小，不会因重启导致单文件无限增长；单条日志超过阈值也不会陷入反复滚动。
+
+| 配置项 | 说明 | 默认值 |
+| --- | --- | --- |
+| `dir` | 日志目录，相对工作目录或绝对路径 | `logs` |
+| `max_size_mb` | 单个日志文件大小上限（MB），必须 > 0 | `5` |
+| `max_backups` | 保留的历史备份份数，≥ 0 | `5` |
+
+日志配置属于**启动项**：在 `conf/config.yaml` 的 `log` 段修改后需重启服务生效，也可用 `ASSETSPIDER_LOG_*` 环境变量覆盖（页面「系统设置 → 启动项」只读展示，不在在线热更范围）。Docker 部署时建议把宿主目录挂到容器内 `/app/logs` 做持久化，详见[打包](packaging.md#docker-镜像飞牛应用中心)。
 
 ## 站点配置字段（存在数据库 `sources` 表）
 
@@ -229,11 +246,16 @@ trigram 把文本切成三字符片段，天然支持中文子串与英文子串
 
 - 在 TVBox / 影视仓里只填**配置地址**一个 URL 即可。它返回的 `sites` 数组里，每个可见站点是一条 `type:1`
   的苹果CMS 采集源，`api` 已内嵌你的密钥与站点 ID，TVBox 会据此拉分类 / 列表 / 详情 / 播放。
-- 接口严格实现苹果CMS V10 `provide/vod` 协议：`ac=list` 返回 `class[]` 分类；`ac=videolist` 支持
+- 接口严格实现苹果CMS V10 `provide/vod` 协议：`ac=list`（以及不带 `ac` 的裸 GET）返回 `class[]` 分类，
+  每项含 `type_id` / `type_name`，以及 `type_pid`（父级）与 `type_flag`；`ac=videolist` 支持
   `t`（苹果CMS `type_id` 分类）、`wd`（搜索）、`pg`（页码）、`limit`（每页）并返回 `total` / `pagecount`；
-  `ac=detail` 支持 `ids`（逗号分隔的 `vod_id`）。影片的 `vod_play_url` / `vod_play_from` 等播放字段
-  原样透传，由 TVBox 自行解析。
+  `ac=detail` 支持 `ids`（逗号分隔的 `vod_id`，也兼容单数 `id`）。影片的 `vod_play_url` / `vod_play_from`
+  等播放字段原样透传，由 TVBox 自行解析。`msg` 固定为苹果CMS 标准值「数据列表」，兼容老版 TVBox 的详情判定。
 - **可见范围与登录态完全一致**：普通用户的配置里只有被授权站点，访问未授权站点返回 `403`；管理员可见全部。
+- **接口里自选开放站点**：「我的接口」页的「开放站点」可切到「仅开放勾选的站点」，只把自己可见站点中的一个子集
+  暴露给 TVBox（**只缩小范围，不能放大登录时的可见权限**）。默认「全部开放」；切换后 `config` 里的 `sites`
+  与站点接口都按所选站点过滤，访问未勾选站点返回 `403`。管理员撤销授权后，勾选表里失效的站点会被自动剔除。
+  通过 `GET/PUT /api/auth/v1/tvbox-sources` 读写（`mode` 为 `all` / `selected`，`selected` 提供站点 ID 列表）。
 - **密钥自助管理**：`GET/POST/DELETE /api/auth/v1/api-key` 分别查看 / 生成或重置 / 撤销。重置或撤销后旧地址
   立即失效；账号被停用、删除后地址同样失效。密钥等同于凭据，不要分享给他人。
 - 这是只读查询接口，不提供采集触发、站点配置修改等写操作；也不包含直播，只做点播。

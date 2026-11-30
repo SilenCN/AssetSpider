@@ -48,7 +48,7 @@ assetspider-<os>-<arch>/
 assetspider.exe -config conf\config.yaml   # Windows
 ```
 
-数据库默认生成在 `data/assetspider.db`，日志写入 `logs/`（见[配置](configuration.md) 的 `log` 段）。首次访问 `http://<主机>:8080`，第一个注册的账号自动成为管理员。
+数据库默认生成在 `data/assetspider.db`，日志写入 `logs/` 并按大小滚动（见[配置 · 日志](configuration.md#日志落盘与滚动)）。首次访问 `http://<主机>:8080`，第一个注册的账号自动成为管理员。
 
 除压缩包外，每个平台还单独提供裸二进制，位于发布目录 / Release 资产中：
 
