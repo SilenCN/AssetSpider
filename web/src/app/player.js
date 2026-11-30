@@ -1,6 +1,10 @@
-// 播放器：线路 / 选集、地址类型判定、hls.js 与原生 <video> 的挂载与错误提示。
+// 播放器：线路 / 选集、地址类型判定、hls.js 与原生 <video> 的挂载与错误提示、
+// 观看进度记录与续播跳转。
 import { computed, nextTick, onBeforeUnmount } from 'vue'
 import { nextEpisodeIndex } from '../autoNext.js'
+import { saveEntry } from '../watchHistory.js'
+
+const SAVE_INTERVAL_MS = 5000 // 播放中最多每 5 秒落盘一次，避免频繁写 localStorage
 
 export function createPlayer(ctx, playGroups) {
   // hls.js 体积较大，只在真正播放 m3u8 时按需加载，避免拖慢首屏。
@@ -12,6 +16,9 @@ export function createPlayer(ctx, playGroups) {
 
   let hlsInstance = null
   let playErrorTimer = null
+  let lastSaveAt = 0
+  // 当前挂载是否带续播点；挂载后消费一次即清零，避免切集后再 seek 到旧位置。
+  let pendingResumeAt = 0
 
   const currentGroup = computed(() => playGroups.value[ctx.activeGroup.value] || null)
   const currentEpisodes = computed(() => currentGroup.value?.episodes || [])
@@ -43,6 +50,45 @@ export function createPlayer(ctx, playGroups) {
   function onVideoLoaded() {
     ctx.playError.value = ''
     clearPlayErrorTimer()
+  }
+
+  // ---------- 观看进度 ----------
+  // 把当前 <video> 的播放位置写入历史。force=true 时忽略节流（切集/暂停/离开等）。
+  function saveProgress(force = false) {
+    if (useFrame.value) return // iframe 解析播放拿不到 currentTime，不记录
+    const id = ctx.detail.value?.id
+    const el = ctx.playerEl.value
+    if (id == null || !el) return
+    const position = Number(el.currentTime)
+    const duration = Number(el.duration)
+    if (!force && (!Number.isFinite(position) || position <= 0)) return
+    const now = Date.now()
+    if (!force && now - lastSaveAt < SAVE_INTERVAL_MS) return
+    lastSaveAt = now
+    saveEntry(id, {
+      group: ctx.activeGroup.value,
+      ep: ctx.activeEp.value,
+      position: Number.isFinite(position) ? position : 0,
+      duration: Number.isFinite(duration) ? duration : 0,
+    })
+  }
+
+  function onTimeUpdate() {
+    saveProgress(false)
+  }
+
+  // 元数据就绪后跳到续播点；只消费一次，避免反复 seek。
+  function applyResume(el) {
+    const at = pendingResumeAt
+    pendingResumeAt = 0
+    if (at <= 0 || !el) return
+    try {
+      if (Number.isFinite(el.duration) && el.duration > 0) {
+        el.currentTime = Math.min(at, el.duration)
+      } else {
+        el.currentTime = at
+      }
+    } catch (e) { /* 部分地址未就绪时赋值会抛错，忽略即可 */ }
   }
 
   function hlsErrorText(data) {
@@ -87,11 +133,11 @@ export function createPlayer(ctx, playGroups) {
     }
   }
 
-  // 用 hls.js 接管当前地址；返回 false 表示已放弃（调用方无需再回退）。
-  async function mountHls(el, url) {
+  // 用 hls.js 接管当前地址；startAt>0 时从该位置续播。
+  async function mountHls(el, url, startAt = 0) {
     const Hls = await loadHls()
     if (!Hls.isSupported()) throw new Error('浏览器不支持 MediaSource，无法播放 HLS')
-    const inst = new Hls({ enableWorker: true })
+    const inst = new Hls({ enableWorker: true, ...(startAt > 0 ? { startPosition: startAt } : {}) })
     hlsInstance = inst
     let recovered = false
     inst.on(Hls.Events.MANIFEST_PARSED, () => { el.play().catch(() => {}) })
@@ -129,41 +175,49 @@ export function createPlayer(ctx, playGroups) {
   // 但原生 <video> 实际解不了 m3u8（只有 Safari 能），直接赋 src 必然
   // MEDIA_ERR_SRC_NOT_SUPPORTED。因此只要 MediaSource 可用就一律优先用 hls.js，
   // 原生播放仅作为 hls.js 不可用且浏览器明确返回 'probably' 时的兜底。
-  async function mountPlayer() {
+  async function mountPlayer(resumeAt = 0) {
+    pendingResumeAt = Number.isFinite(resumeAt) && resumeAt > 0 ? resumeAt : 0
     destroyPlayer()
     ctx.playError.value = ''
     await nextTick()
-    if (useFrame.value) return // 解析地址走 iframe，无需挂载 <video>
+    if (useFrame.value) { pendingResumeAt = 0; return } // 解析地址走 iframe，无法续播
     const el = ctx.playerEl.value
     const url = currentUrl.value
-    if (!el || !url || !canPlay.value) return
+    if (!el || !url || !canPlay.value) { pendingResumeAt = 0; return }
     if (isHls.value || isUnknownStream.value) {
       try {
-        await mountHls(el, url)
+        await mountHls(el, url, pendingResumeAt)
+        pendingResumeAt = 0 // HLS 走 startPosition，已消费
         return
       } catch (e) {
         // 只有明确支持原生 HLS（Safari 返回 'probably'）时才回退，'maybe' 不可信。
         if (el.canPlayType('application/vnd.apple.mpegurl') === 'probably') {
           el.src = url
+          el.addEventListener('loadedmetadata', () => applyResume(el), { once: true })
           el.play().catch(() => {})
           return
         }
         ctx.playError.value = '该线路暂时无法播放，请切换其它线路，或点「在新窗口打开」重试。'
+        pendingResumeAt = 0
         return
       }
     }
     el.src = url
+    el.addEventListener('loadedmetadata', () => applyResume(el), { once: true })
     el.play().catch(() => { /* 自动播放被浏览器拦截时由用户点播放键 */ })
   }
 
   function chooseGroup(i) {
     if (i === ctx.activeGroup.value) return
+    saveProgress(true) // 切换前用「旧」线路/集数保存当前进度
     ctx.activeGroup.value = i
     ctx.activeEp.value = 0
     mountPlayer()
   }
 
   function chooseEp(i) {
+    if (i === ctx.activeEp.value) return
+    saveProgress(true) // 切换前用「旧」集数保存当前进度
     ctx.activeEp.value = i
     mountPlayer()
   }
@@ -182,17 +236,22 @@ export function createPlayer(ctx, playGroups) {
       ctx.detailTab.value = t
       mountPlayer()
     } else {
+      saveProgress(true)
       destroyPlayer()
       ctx.detailTab.value = t
     }
   }
 
-  onBeforeUnmount(destroyPlayer)
+  onBeforeUnmount(() => {
+    saveProgress(true)
+    destroyPlayer()
+  })
 
   return {
     loadHls, currentGroup, currentEpisodes, currentEpisode, currentUrl,
     detailSource, parseEnabled, useFrame, isHls, isDirectVideo, isUnknownStream, canPlay,
-    onVideoLoaded, onVideoEnded, hlsErrorText, videoErrorText, onVideoError, destroyPlayer, mountPlayer,
+    onVideoLoaded, onVideoEnded, onTimeUpdate, hlsErrorText, videoErrorText, onVideoError,
+    destroyPlayer, mountPlayer, saveProgress,
     chooseGroup, chooseEp, switchDetailTab,
   }
 }

@@ -377,6 +377,9 @@ tr.fail-row td { background: #fff6f6; color: var(--danger, #d93a3f); font-size: 
 .ep-chip:hover:not(:disabled) { background: #e8ecf4; }
 .ep-chip.active { background: var(--brand); color: #fff; font-weight: 600; }
 .play-error { margin: 10px 0 0; padding: 9px 12px; border: 1px solid #ffc9cd; background: #fdecee; border-radius: 8px; font-size: 12px; color: #c0262c; line-height: 1.7; word-break: break-all; }
+.resume-hint { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--border); background: #f0f6ff; border-radius: 8px; font-size: 12px; color: var(--text-2); }
+.resume-dot { color: var(--brand); font-size: 10px; }
+.resume-restart { margin-left: auto; flex: none; }
 /* 分类树：资源站点 → 一级分类 → 二级分类 */
 .tree { display: flex; flex-direction: column; gap: 12px; }
 .tree-site { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }

@@ -131,6 +131,8 @@ export function createState() {
   const playError = ref('')
   // 自动连播：当前集自然播放结束后是否自动切到下一集（本地偏好，默认开启）。
   const autoNext = ref(initialAutoNext())
+  // 续播提示：进入影片时若命中历史，显示「已从 xx:xx 继续播放」与「从头播放」。
+  const resumeInfo = ref(null)
   function setAutoNext(on) {
     autoNext.value = !!on
     localStorage.setItem(AUTO_NEXT_KEY, on ? '1' : '0')
@@ -187,7 +189,7 @@ export function createState() {
     videoPage, videoSize, videoHasMore, videoLoading, videoLoadingMore,
     videoEnd, videoSentinel,
     fieldMeta, detailLoading, detail, detailTab, onlyNonEmpty, listScrollY,
-    playerEl, activeGroup, activeEp, playError, autoNext,
+    playerEl, activeGroup, activeEp, playError, autoNext, resumeInfo,
     loginForm, loginBusy, loginError, pwdModal, pwdForm,
     form, sourceOpen, importOpen, importBusy, importFileName, importRaw, importPreview, importFileEl,
     subscriptions, subForm, subOpen, subBusy, subRefreshing,

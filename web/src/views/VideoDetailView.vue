@@ -8,10 +8,10 @@ import { groupLabel, groupHint } from '../playGroups.js'
 const {
   detail, onlyNonEmpty, groupedFields, extraPairs, playGroups,
   playerEl, activeGroup, activeEp, currentEpisodes, currentEpisode, currentUrl,
-  useFrame, playError, autoNext, setAutoNext,
+  useFrame, playError, autoNext, setAutoNext, resumeInfo,
   metaLine, episodeLabel, scoreOf, tagListOf,
-  chooseGroup, chooseEp, closeDetail, isAdmin,
-  onVideoError, onVideoLoaded, onVideoEnded,
+  chooseGroup, chooseEp, closeDetail, isAdmin, playFromStart,
+  onVideoError, onVideoLoaded, onVideoEnded, onTimeUpdate, saveProgress,
 } = inject('app')
 
 // 海报：多张图依次回退；全部失败时用首字占位块，避免破图。
@@ -93,7 +93,8 @@ const facts = computed(() => {
           <div class="player-stage">
             <video v-show="!useFrame && playGroups.length" ref="playerEl" class="player"
                    controls playsinline preload="metadata"
-                   @play="playing = true" @ended="onVideoEnded" @error="onVideoError" @loadeddata="onVideoLoaded"></video>
+                   @play="playing = true" @ended="onVideoEnded" @error="onVideoError"
+                   @loadeddata="onVideoLoaded" @timeupdate="onTimeUpdate"></video>
             <div v-if="!useFrame && playGroups.length && posterUrl && !playing"
                  class="player-cover" aria-hidden="true">
               <img :src="posterUrl" :alt="detail.vodName || ''" @error="posterFailed = true" />
@@ -113,6 +114,10 @@ const facts = computed(() => {
           </p>
           <p v-else-if="playGroups.length && !currentUrl" class="hint">
             当前线路暂无播放地址，试试切换其它线路。
+          </p>
+          <p v-if="resumeInfo && !useFrame" class="resume-hint">
+            <span class="resume-dot">▶</span> {{ resumeInfo.text }}
+            <button class="mini ghost resume-restart" @click="playFromStart">从头播放</button>
           </p>
           <p v-if="playError" class="play-error">
             {{ playError }}
